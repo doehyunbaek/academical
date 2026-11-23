@@ -2807,7 +2807,13 @@ function saveHiddenWeekHours() {
 
 function normalizePaperTasks(value, fallbackCalendar = getDefaultEventCalendarId()) {
   if (!Array.isArray(value)) return [];
-  return value.map((task) => task?.calendar || !fallbackCalendar ? task : { ...task, calendar: fallbackCalendar });
+  return value.map((task) => {
+    // Older clients saved Program slicing as USENIX based only on its DOI prefix.
+    if (task?.metadata?.doi === "10.5555/800078.802557" && task.metadata.source === "usenix") {
+      task = { ...task, metadata: { ...task.metadata, source: "acm" } };
+    }
+    return task?.calendar || !fallbackCalendar ? task : { ...task, calendar: fallbackCalendar };
+  });
 }
 
 function loadPaperTasks() {

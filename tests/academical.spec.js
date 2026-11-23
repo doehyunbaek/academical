@@ -2006,6 +2006,17 @@ test('ACM DL URLs load Crossref metadata through the Cloudflare Worker proxy', a
   await expect(page.locator('#paperEditSource')).toHaveAttribute('href', 'https://dl.acm.org/doi/abs/10.1145/3728973');
 });
 
+test('saved Program slicing entry no longer shows the old USENIX prefix', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('academical.paperTasks.v1', JSON.stringify([{
+      id: 'slicing', title: 'Program slicing', done: false, createdAt: '2026-01-01',
+      metadata: { doi: '10.5555/800078.802557', source: 'usenix', authors: ['Mark Weiser'], published: '1981-03-09' },
+    }]));
+  });
+  await page.goto('/');
+  await expect(page.locator('.paper-task-meta')).toContainText('ACM:10.5555/800078.802557 · Mark Weiser · 1981-03-09');
+});
+
 test('USENIX papers mirrored by ACM DL load with USENIX links and metadata', async ({ page }) => {
   await page.route('**/google-api-config.js', (route) => route.fulfill({
     contentType: 'application/javascript',
@@ -2151,8 +2162,8 @@ test('USENIX ACM DL links retain useful static links when metadata is unavailabl
   await page.locator('#paperModalInput').fill('https://dl.acm.org/doi/10.5555/3767901.3767902');
   await page.locator('#paperModalForm').getByRole('button', { name: 'Add papers' }).click();
 
-  await expect(page.locator('.paper-task-title')).toHaveText('USENIX:10.5555/3767901.3767902');
-  await expect(page.locator('.paper-task-meta')).toContainText('USENIX:10.5555/3767901.3767902');
+  await expect(page.locator('.paper-task-title')).toHaveText('ACM:10.5555/3767901.3767902');
+  await expect(page.locator('.paper-task-meta')).toContainText('ACM:10.5555/3767901.3767902');
   await expect(page.getByRole('link', { name: 'PDF' })).toHaveAttribute(
     'href',
     'https://dl.acm.org/doi/pdf/10.5555/3767901.3767902'

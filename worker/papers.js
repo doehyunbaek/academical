@@ -118,7 +118,7 @@ async function proxyDoiMetadata(requestUrl, doi, context, helpers) {
     return helpers.jsonResponse({ error: "Invalid DOI" }, 400);
   }
 
-  const cacheValue = doi.startsWith("10.5555/") ? `usenix-v3:${doi}` : doi;
+  const cacheValue = doi.startsWith("10.5555/") ? `acm-dl-v5:${doi}` : doi;
   const cacheKey = helpers.makeCacheKey(requestUrl, "doi", cacheValue);
   const cached = await caches.default.match(cacheKey);
   if (cached) return cached;
@@ -166,15 +166,14 @@ async function proxyDoiMetadata(requestUrl, doi, context, helpers) {
 
 function makeDoiMetadata(work = {}, requestedDoi) {
   const doi = String(work.DOI || requestedDoi).toLowerCase();
-  const isAcm = doi.startsWith("10.1145/");
-  const isUsenix = doi.startsWith("10.5555/");
-  const isAcmDl = isAcm || isUsenix;
+  const isAcmDl = doi.startsWith("10.1145/") || doi.startsWith("10.5555/");
+  const isUsenix = /usenix/i.test(work.publisher || "");
   const links = Array.isArray(work.link) ? work.link : [];
   const pdfUrl = links.find((link) => link?.URL && link["content-type"] === "application/pdf")?.URL
     || (isAcmDl ? `https://dl.acm.org/doi/pdf/${doi}` : "");
 
   return {
-    source: isAcm ? "acm" : isUsenix ? "usenix" : "doi",
+    source: isUsenix ? "usenix" : isAcmDl ? "acm" : "doi",
     doi,
     title: cleanText(Array.isArray(work.title) ? work.title[0] : work.title),
     authors: (Array.isArray(work.author) ? work.author : [])
@@ -202,6 +201,27 @@ async function fetchAcmDlMetadata(doi) {
     if (metadata) return metadata;
   }
 
+  // Legacy proceedings may be indexed by OpenAlex even when ACM blocks crawlers.
+  try {
+    const result = await fetch(`https://api.openalex.org/works/https://doi.org/${doi}`);
+    if (result.ok) {
+      const work = await result.json();
+      const title = cleanText(work?.title);
+      if (title) {
+        const location = work.primary_location;
+        return makeAcmDlMetadata({
+          doi, title,
+          source: /usenix/i.test(location?.raw_source_name || "") ? "usenix" : "acm",
+          authors: (work.authorships || []).map((entry) => cleanText(entry.author?.display_name)).filter(Boolean),
+          published: work.publication_date || "",
+          pdfUrl: location?.pdf_url || "",
+        });
+      }
+    }
+  } catch (error) {
+    console.warn("OpenAlex lookup failed", { doi, error: error?.message });
+  }
+
   // ACM's bot protection can block server-side requests. Wikimedia's citation
   // service translates the public ACM page into structured Zotero metadata.
   const citation = await fetch(
@@ -219,16 +239,16 @@ async function fetchAcmDlMetadata(doi) {
   });
   if (!reader.ok) {
     console.warn("Unable to load ACM DL metadata", { doi, acmStatus: upstream.status, readerStatus: reader.status });
-    return makeUsenixMetadata({ doi, title: `USENIX:${doi}` });
+    return makeAcmDlMetadata({ doi, title: `ACM:${doi}` });
   }
   return parseAcmDlMarkdown(await reader.text(), doi)
-    || makeUsenixMetadata({ doi, title: `USENIX:${doi}` });
+    || makeAcmDlMetadata({ doi, title: `ACM:${doi}` });
 }
 
 function parseWikimediaCitation(payload, doi) {
   const item = Array.isArray(payload) ? payload[0] : null;
   const title = cleanText(item?.title || "");
-  if (!title) return null;
+  if (!title || /^https?:\/\//i.test(title)) return null;
 
   const authors = (Array.isArray(item.author) ? item.author : [])
     .map((author) => Array.isArray(author)
@@ -236,7 +256,7 @@ function parseWikimediaCitation(payload, doi) {
       : cleanText([author?.firstName, author?.lastName, author?.name].filter(Boolean).join(" ")))
     .filter(Boolean);
 
-  return makeUsenixMetadata({
+  return makeAcmDlMetadata({
     doi,
     title,
     authors,
@@ -253,7 +273,7 @@ function parseAcmDlHtml(html, doi) {
   const title = metaValues("citation_title")[0] || metaValues("og:title")[0] || "";
   if (!title) return null;
 
-  return makeUsenixMetadata({
+  return makeAcmDlMetadata({
     doi,
     title,
     authors: metaValues("citation_author"),
@@ -266,7 +286,7 @@ function parseAcmDlHtml(html, doi) {
 function parseAcmDlMarkdown(markdown, doi) {
   const article = markdown.match(/\n# ([^\n]+)\n\nAUTHORs:([\s\S]*?)\n\[Authors Info & Claims\]/i);
   const title = cleanText(article?.[1] || markdown.match(/^Title:\s*([^|\n]+)/im)?.[1] || "");
-  if (!title) return null;
+  if (!title || /^Just a moment\.*$/i.test(title)) return null;
 
   const authors = [...(article?.[2] || "").matchAll(new RegExp(
     `https://dl\\.acm\\.org/doi/${escapeRegExp(doi)}#\\s+["']([^"']+)["']`,
@@ -275,7 +295,7 @@ function parseAcmDlMarkdown(markdown, doi) {
   const published = markdown.match(/Published:\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})/i)?.[1] || "";
   const summary = cleanText(markdown.match(/## Abstract\s+([\s\S]*?)(?:\n## |$)/i)?.[1] || "");
 
-  return makeUsenixMetadata({
+  return makeAcmDlMetadata({
     doi,
     title,
     authors: [...new Set(authors)],
@@ -284,9 +304,9 @@ function parseAcmDlMarkdown(markdown, doi) {
   });
 }
 
-function makeUsenixMetadata({ doi, title, authors = [], summary = "", published = "", pdfUrl = "" }) {
+function makeAcmDlMetadata({ doi, title, source = "acm", authors = [], summary = "", published = "", pdfUrl = "" }) {
   return {
-    source: "usenix",
+    source,
     doi,
     title,
     authors,

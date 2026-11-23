@@ -7,6 +7,32 @@ const workerSource = readFileSync(resolve(__dirname, '../worker/papers.js'), 'ut
 // The Worker is an ES module, while the site's Playwright project uses CommonJS.
 const loadWorker = () => import(`data:text/javascript;base64,${Buffer.from(workerSource).toString('base64')}`);
 
+test('worker resolves Program slicing when Crossref has no record and ACM blocks access', async () => {
+  const { handlePaperRequest } = await loadWorker();
+  const doi = '10.5555/800078.802557';
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  globalThis.fetch = async (url) => {
+    if (url === `https://api.crossref.org/works/${encodeURIComponent(doi)}`) return new Response(null, { status: 404 });
+    if (url === `https://dl.acm.org/doi/${doi}`) return new Response(null, { status: 403 });
+    expect(url).toBe(`https://api.openalex.org/works/https://doi.org/${doi}`);
+    return Response.json({ title: 'Program slicing', publication_date: '1981-03-09',
+      authorships: [{ author: { display_name: 'Mark Weiser' } }],
+      primary_location: { raw_source_name: 'International Conference on Software Engineering' },
+    });
+  };
+  try {
+    const result = await handlePaperRequest(new URL(`https://example.com/?doi=${doi}`), { waitUntil() {} }, {
+      makeCacheKey: () => doi, cacheableHeaders: () => ({}), jsonResponse: (body, status) => Response.json(body, { status }),
+    });
+    expect(await result.json()).toMatchObject({ doi, source: 'acm', title: 'Program slicing', authors: ['Mark Weiser'], published: '1981-03-09' });
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.caches = originalCaches;
+  }
+});
+
 test('worker resolves legacy USENIX papers through the technical-sessions page', async () => {
   const { handlePaperRequest } = await loadWorker();
   const originalFetch = globalThis.fetch;

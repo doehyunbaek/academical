@@ -589,11 +589,9 @@ export function createPapersPanel({
 
     const doi = extractDoi(input);
     if (doi) {
-      const isAcm = doi.startsWith("10.1145/");
-      const isUsenix = doi.startsWith("10.5555/");
-      const source = isAcm ? "acm" : isUsenix ? "usenix" : "doi";
-      const sourceLabel = isAcm ? "ACM" : isUsenix ? "USENIX" : "DOI";
-      const isAcmDl = isAcm || isUsenix;
+      const isAcmDl = doi.startsWith("10.1145/") || doi.startsWith("10.5555/");
+      const source = isAcmDl ? "acm" : "doi";
+      const sourceLabel = isAcmDl ? "ACM" : "DOI";
       return {
         source,
         doi,
@@ -718,6 +716,7 @@ export function createPapersPanel({
 
     return {
       ...fallback,
+      source: metadata.source,
       title: cleanPaperText(metadata.title) || fallback.title,
       authors: Array.isArray(metadata.authors) ? metadata.authors.map(cleanPaperText).filter(Boolean) : [],
       summary: cleanPaperText(metadata.summary || ""),
