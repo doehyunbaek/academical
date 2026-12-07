@@ -118,7 +118,7 @@ async function proxyDoiMetadata(requestUrl, doi, context, helpers) {
     return helpers.jsonResponse({ error: "Invalid DOI" }, 400);
   }
 
-  const cacheValue = doi.startsWith("10.5555/") ? `acm-dl-v5:${doi}` : doi;
+  const cacheValue = doi.startsWith("10.5555/") ? `acm-dl-v6:${doi}` : doi;
   const cacheKey = helpers.makeCacheKey(requestUrl, "doi", cacheValue);
   const cached = await caches.default.match(cacheKey);
   if (cached) return cached;
@@ -222,6 +222,9 @@ async function fetchAcmDlMetadata(doi) {
     console.warn("OpenAlex lookup failed", { doi, error: error?.message });
   }
 
+  const dblpMetadata = await fetchLegacyAcmDblpMetadata(doi);
+  if (dblpMetadata) return dblpMetadata;
+
   // ACM's bot protection can block server-side requests. Wikimedia's citation
   // service translates the public ACM page into structured Zotero metadata.
   const citation = await fetch(
@@ -243,6 +246,51 @@ async function fetchAcmDlMetadata(doi) {
   }
   return parseAcmDlMarkdown(await reader.text(), doi)
     || makeAcmDlMetadata({ doi, title: `ACM:${doi}` });
+}
+
+async function fetchLegacyAcmDblpMetadata(doi) {
+  const match = doi.match(/^10\.5555\/(\d+\.(\d+))$/);
+  if (!match) return null;
+
+  // DBLP may catalog a legacy ACM article by its exact citation.cfm URL,
+  // with either the proceedings.article ID or just the article ID.
+  const [, combinedId, articleId] = match;
+  const links = [combinedId, articleId].flatMap((id) => ["http", "https"]
+    .map((scheme) => `<${scheme}://dl.acm.org/citation.cfm?id=${id}>`));
+  const endpoint = new URL("https://sparql.dblp.org/sparql");
+  endpoint.searchParams.set("query", `
+    PREFIX dblp: <https://dblp.org/rdf/schema#>
+    SELECT DISTINCT ?paper ?title ?year ?author ?position WHERE {
+      VALUES ?link { ${links.join(" ")} }
+      ?paper dblp:documentPage ?link ; dblp:title ?title .
+      OPTIONAL { ?paper dblp:yearOfPublication ?year . }
+      OPTIONAL {
+        ?paper dblp:hasSignature ?signature .
+        ?signature a dblp:AuthorSignature ;
+          dblp:signatureDblpName ?author ; dblp:signatureOrdinal ?position .
+      }
+    } ORDER BY ?position`);
+
+  try {
+    const response = await fetch(endpoint, {
+      headers: { Accept: "application/sparql-results+json" },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
+    const rows = (await response.json())?.results?.bindings;
+    if (!Array.isArray(rows) || !rows.length) return null;
+    const { paper, title, year } = rows[0];
+    if (!paper?.value || !title?.value || rows.some((row) => row.paper?.value !== paper.value)) return null;
+    return makeAcmDlMetadata({
+      doi,
+      title: cleanText(title.value),
+      authors: rows.map((row) => cleanText(row.author?.value)).filter(Boolean),
+      published: normalizeCitationDate(year?.value || ""),
+    });
+  } catch (error) {
+    console.warn("DBLP lookup failed", { doi, error: error?.message });
+    return null;
+  }
 }
 
 function parseWikimediaCitation(payload, doi) {

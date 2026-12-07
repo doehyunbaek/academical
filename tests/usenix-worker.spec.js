@@ -7,6 +7,48 @@ const workerSource = readFileSync(resolve(__dirname, '../worker/papers.js'), 'ut
 // The Worker is an ES module, while the site's Playwright project uses CommonJS.
 const loadWorker = () => import(`data:text/javascript;base64,${Buffer.from(workerSource).toString('base64')}`);
 
+test('worker resolves a legacy ACM identifier through DBLP when DOI lookups fail', async () => {
+  const { handlePaperRequest } = await loadWorker();
+  const doi = '10.5555/55823.55861';
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  globalThis.fetch = async (url) => {
+    if (url === `https://api.crossref.org/works/${encodeURIComponent(doi)}`) return new Response(null, { status: 404 });
+    if (url === `https://dl.acm.org/doi/${doi}`) return new Response(null, { status: 403 });
+    if (url === `https://api.openalex.org/works/https://doi.org/${doi}`) return new Response(null, { status: 404 });
+    const endpoint = new URL(url);
+    expect(endpoint.origin + endpoint.pathname).toBe('https://sparql.dblp.org/sparql');
+    const query = endpoint.searchParams.get('query');
+    expect(query).toContain('<http://dl.acm.org/citation.cfm?id=55823.55861>');
+    expect(query).toContain('<http://dl.acm.org/citation.cfm?id=55861>');
+    return Response.json({ results: { bindings: ['David Harel', 'Hagi Lachover'].map((name) => ({
+      paper: { value: 'https://dblp.org/rec/conf/icse/HarelLNPPSS88' },
+      title: { value: 'STATEMATE; A Working Environment for the Development of Complex Reactive Systems.' },
+      author: { value: name },
+      year: { value: '1988' },
+    })) } });
+  };
+  try {
+    const result = await handlePaperRequest(new URL(`https://example.com/?doi=${encodeURIComponent(doi)}`), { waitUntil() {} }, {
+      makeCacheKey: () => doi, cacheableHeaders: () => ({}), jsonResponse: (body, status) => Response.json(body, { status }),
+    });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({
+      doi,
+      source: 'acm',
+      title: 'STATEMATE; A Working Environment for the Development of Complex Reactive Systems.',
+      authors: ['David Harel', 'Hagi Lachover'],
+      published: '1988-01-01',
+      absUrl: `https://dl.acm.org/doi/abs/${doi}`,
+      pdfUrl: `https://dl.acm.org/doi/pdf/${doi}`,
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.caches = originalCaches;
+  }
+});
+
 test('worker resolves Program slicing when Crossref has no record and ACM blocks access', async () => {
   const { handlePaperRequest } = await loadWorker();
   const doi = '10.5555/800078.802557';
