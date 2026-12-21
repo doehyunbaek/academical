@@ -10,6 +10,46 @@ python3 -m http.server 8000
 
 Open <http://localhost:8000>.
 
+## CLI for Pi and the terminal
+
+Use Node.js 22.12+ and sign in to the **web app** once to create the cloud state. Then run:
+
+```sh
+npm install
+npm link             # or replace academical below with node cli/index.mjs
+academical login     # open the printed localhost link and sign in with the same Google account
+academical calendars --json
+academical today --json
+```
+
+The temporary login page listens on loopback for three minutes. Firebase Authentication must allow `localhost` as an authorized domain. For a remote shell, forward a port (`ssh -L 8765:127.0.0.1:8765 HOST`) and use `academical login --port 8765`. No admin credentials or running web app are required. The CLI stores a Firebase refresh token **in plaintext**, owner-only on Unix, in `~/.config/academical/<projectId>.json`. This grants the signed-in user's Firebase access, not just read access. Only use it with trusted local accounts and agents. `academical logout` removes the local file; it does not revoke sessions elsewhere.
+
+Pi can run the CLI directly via Bash. See `AGENTS.md` for usage guidance. Examples:
+
+```sh
+academical week --json
+academical search 'lab' --from 2026-07-01 --to 2026-07-31
+academical free --date tomorrow --from 08:00 --to 18:00 --duration 2h --zone Asia/Seoul
+academical stats --last 7d
+academical calendar-add 'Lab'
+academical add 'Writing' --calendar research --start 'tomorrow 14:00' --end '16:00' --dry-run
+academical add 'Standup' --start '2026-07-06 09:00' --end 09:30 --repeat weekdays --until 2026-07-31
+academical update EVENT_ID --occurrence 2026-07-07 --start 10:00
+academical delete EVENT_ID --series --dry-run
+academical papers add 'Paper title' --calendar research
+academical papers list
+academical papers done PAPER_ID
+```
+
+- Commands print JSON (`--json` for compact output). See `academical COMMAND --help`. Use `--dry-run` to preview data changes. To delete, replace `--dry-run` with `--confirm`. No bulk-delete command is provided.
+- Events/search default to today plus six days, inclusive, up to 366 days. `week` starts Monday. Queries cover all active calendars regardless of browser visibility, excluding browser-only deadline overlays. Names or IDs work with `--calendar`; new events default to the first active calendar and one hour. All-day events block availability. Stats sum timed event minutes, including overlaps.
+- Times are floating wall times as in the browser. `--zone` sets the local zone for relative dates and time validation, not conversion of existing events. Recurring edits require `--series` or `--occurrence DATE`; a single edit creates a detached event. `papers add` saves the supplied text literally without browser metadata lookup.
+- The CLI reads Firestore, not localStorage. Each write patches changed fields only if the document version still matches. On a conflict, read again before retrying. Avoid simultaneous browser edits: the existing web sync may ask which version to keep for edits/deletions. Choose cloud only if it includes everything you want to keep; download both copies if unsure.
+
+`academical snapshot` saves a timestamped, owner-only JSON backup in `~/.local/share/academical/snapshots/`. It contains the complete signed-in user’s Academical Firestore document in typed REST format, including archived calendars, but not authentication credentials or unsynced browser data. Backups are not encrypted; keep them private. `--dry-run` previews without writing.
+
+Run `npm run test:cli` for offline tests; no account or database required.
+
 ## Current prototype
 
 - Defaults to the actual current date/time, with sample events seeded in July 2026 to match the provided reference capture

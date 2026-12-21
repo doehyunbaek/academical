@@ -1,4 +1,4 @@
-window.ACADEMICAL_GOOGLE_CONFIG = {
+const academicalGoogleConfig = {
   firebaseConfig: {
     apiKey: "AIzaSyB14v5K8JluDBKH2lM2WLuB14nT9GKQ5a4",
     authDomain: "pinder-492111.firebaseapp.com",
@@ -11,3 +11,6 @@ window.ACADEMICAL_GOOGLE_CONFIG = {
   deadlineUpdatesUrl: "https://academical-arxiv.doehyunbaek.workers.dev",
   scopes: ["profile", "email"],
 };
+
+if (typeof window !== "undefined") window.ACADEMICAL_GOOGLE_CONFIG = academicalGoogleConfig;
+else module.exports = academicalGoogleConfig;

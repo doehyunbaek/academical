@@ -1,3 +1,4 @@
+import { defaultCalendars, doesEventStartOnDate } from "./calendar/model.mjs";
 import { createSyncManager } from "./sync.js";
 import { createCalendarPanel } from "./panels/calendar.js";
 import { createPapersPanel } from "./panels/papers.js";
@@ -42,13 +43,6 @@ const ACTIVITY_CATEGORIES = [
   { key: "code", label: "Code", color: "#82ca9d" },
   { key: "write", label: "Write", color: "#ffc658" },
   { key: "meet", label: "Meet", color: "#d84e4e" },
-];
-const defaultCalendars = [
-  { id: "teaching", name: "Teaching", color: "#1a73e8", builtIn: true },
-  { id: "research", name: "Research", color: "#188038", builtIn: true },
-  { id: "deadlines", name: "Deadlines", color: "#d93025", builtIn: true },
-  { id: "personal", name: "Personal", color: "#9334e6", builtIn: true },
-  { id: "tasks", name: "Tasks", color: "#f9ab00", builtIn: true },
 ];
 const importedCalendarColors = ["#1a73e8", "#188038", "#d93025", "#9334e6", "#f9ab00", "#0891b2", "#c026d3", "#ea580c"];
 const basicColorKeywords = [
@@ -2446,18 +2440,6 @@ function getEventOccurrenceStartForDate(event, dateKey) {
   return null;
 }
 
-function doesEventStartOnDate(event, dateKey) {
-  const repeat = event.repeat ?? "none";
-  if ((event.excludedDates ?? []).includes(dateKey)) return false;
-  if (dateKey < event.date) return false;
-  if (event.repeatUntil && dateKey > event.repeatUntil) return false;
-  if (repeat === "none") return event.date === dateKey;
-  if (repeat === "daily") return true;
-  if (repeat === "weekly") return fromDateKey(dateKey).getDay() === fromDateKey(event.date).getDay();
-  if (repeat === "weekdays") return isWeekday(fromDateKey(dateKey));
-  return event.date === dateKey;
-}
-
 function createEventOccurrence(event, dateKey, renderedDate = dateKey) {
   const override = event.instanceOverrides?.[dateKey] ?? {};
   return {
@@ -2474,11 +2456,6 @@ function createEventOccurrence(event, dateKey, renderedDate = dateKey) {
 
 function getEventDate(event) {
   return event.occurrenceDate ?? event.date;
-}
-
-function isWeekday(date) {
-  const day = date.getDay();
-  return day >= 1 && day <= 5;
 }
 
 function renderSearchResults() {

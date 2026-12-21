@@ -3,11 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "commonjs",
+  "bin": { "academical": "cli/index.mjs" },
   "scripts": {
+    "test:cli": "node --test cli/*.test.mjs",
     "test": "playwright test",
     "test:headed": "playwright test --headed"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1"
+  },
+  "dependencies": {
+    "commander": "^15.1.0",
+    "luxon": "^3.7.2"
   }
 }
